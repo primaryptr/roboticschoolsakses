@@ -5,10 +5,14 @@ use App\Models\EnrollmentKelas;
 use App\Models\ProgramKursus;
 use App\Models\Sertifikat;
 use App\Models\Siswa;
+use Filament\Forms\Concerns\InteractsWithForms;
+use Filament\Forms\Contracts\HasForms;
 use Filament\Pages\Page;
 
-class DashboardDirektur extends Page
+class DashboardDirektur extends Page implements HasForms
 {
+    use InteractsWithForms;
+
     protected static ?string $navigationIcon = 'heroicon-o-chart-bar';
     protected static ?string $navigationLabel = 'Dashboard Direktur';
     protected static ?string $title = 'Dashboard Direktur';
@@ -27,18 +31,46 @@ class DashboardDirektur extends Page
         ];
     }
 
+    public function getProgramOptions(): array
+    {
+        return ProgramKursus::pluck('nama_program', 'id')->toArray();
+    }
+
+    public function getPeriodeOptions(): array
+    {
+        return [
+            '2024' => '2024',
+            '2025' => '2025',
+            '2026' => '2026',
+        ];
+    }
+
     public function getRekapProgram()
     {
-        return ProgramKursus::withCount([
-            'batch as total_kelas' => fn($q) => $q->whereHas('kelas'),
-        ])->get()->map(function ($program) {
-            $totalSiswa = EnrollmentKelas::whereHas('kelas.batch', fn($q) =>
-                $q->where('program_id', $program->id)
-            )->count();
+        $query = ProgramKursus::query();
 
-            $totalLulus = Sertifikat::whereHas('kelas.batch', fn($q) =>
-                $q->where('program_id', $program->id)
-            )->count();
+        if ($this->filterProgram) {
+            $query->where('id', $this->filterProgram);
+        }
+
+        return $query->get()->map(function ($program) {
+            $siswaQuery = EnrollmentKelas::whereHas(
+                'kelas.batch',
+                fn($q) => $q->where('program_id', $program->id)
+            );
+
+            $lulusQuery = Sertifikat::whereHas(
+                'kelas.batch',
+                fn($q) => $q->where('program_id', $program->id)
+            );
+
+            if ($this->filterPeriode) {
+                $siswaQuery->whereYear('created_at', $this->filterPeriode);
+                $lulusQuery->whereYear('created_at', $this->filterPeriode);
+            }
+
+            $totalSiswa = $siswaQuery->count();
+            $totalLulus = $lulusQuery->count();
 
             return [
                 'nama_program' => $program->nama_program,
